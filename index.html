@@ -100,8 +100,8 @@ header h1 { flex:1; font-size:24px; }
 
   <section>
     <div class="combo" data-field="quality" data-label="Quality"></div>
-    <div class="row"><label for="rate">Rate</label><input class="num" id="rate" inputmode="decimal" autocomplete="off" placeholder="0.000"></div>
-    <div class="row"><label for="quantity">Challan MTR</label><input class="num" id="quantity" inputmode="decimal" autocomplete="off" placeholder="0.000"><span class="unit">mtr</span></div>
+    <div class="row"><label for="rate">Rate</label><input class="num" id="rate" inputmode="decimal" autocomplete="off" placeholder="0.00"></div>
+    <div class="row"><label for="quantity">Challan MTR</label><input class="num" id="quantity" inputmode="decimal" autocomplete="off" placeholder="0"><span class="unit">mtr</span></div>
     <div class="row"><label for="challans">No. of challan</label><input class="num" id="challans" inputmode="numeric" autocomplete="off" placeholder="0"></div>
     <div class="row total"><span>Total</span><output id="total"></output></div>
   </section>
@@ -157,9 +157,9 @@ const COMPANY = 'Foil Hub Pvt Ltd';
 const FIELDS = ['party', 'quality', 'rate', 'quantity', 'challans', 'address', 'broker', 'discount', 'terms'];
 const $ = id => document.getElementById(id);
 const key = s => s.trim().split(/\s+/).join(' ').toLowerCase();
-const DECIMALS = 3;
-const fmt = n => n.toLocaleString('en-IN', { minimumFractionDigits: DECIMALS, maximumFractionDigits: DECIMALS });
-const count = n => n.toLocaleString('en-IN');
+const PLACES = { rate: 2, quantity: 3, challans: 0, discount: 3 };   // most decimals each number can have
+const fmt = n => n.toLocaleString('en-IN', { maximumFractionDigits: 3 });
+const fmtRate = n => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const sorted = list => list.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
 
 // ---- What the phone remembers ----
@@ -223,12 +223,18 @@ const num = text => {
   const n = parseFloat(text);
   return Number.isFinite(n) ? n : null;
 };
+/** A field as the form shows it: the rate always has two decimals, other numbers no extra zeros. */
+const tidy = (field, value = '') => {
+  if (!(field in PLACES) || num(value) === null) return value;
+  const text = num(value).toFixed(PLACES[field]);
+  return field === 'rate' ? text : String(Number(text));
+};
 /** The order as typed in the form. */
 const readForm = () => ({ date: $('date').value, ...Object.fromEntries(FIELDS.map(f => [f, $(f).value.trim()])) });
 const dateText = o => o.date.split('-').reverse().join('/');
 const total = o => {
   const q = num(o.quantity), c = num(o.challans);
-  return q === null || c === null ? null : Number((q * c).toFixed(DECIMALS));
+  return q === null || c === null ? null : Number((q * c).toFixed(3));
 };
 function problem(o) {
   if (!o.party) return 'Enter the party name to share';
@@ -242,11 +248,11 @@ function problem(o) {
   if (!o.terms) return 'Enter the payment terms to share';
   return '';
 }
-function clean(text, decimals) {
+function clean(text, places) {
   if ((1.5).toLocaleString().includes(',')) text = text.replace(/,/g, '.');
   text = text.replace(/[^\d.]/g, '');
   const [whole, ...rest] = text.split('.');
-  return whole.slice(0, 9) + (decimals && rest.length ? '.' + rest.join('').slice(0, DECIMALS) : '');
+  return whole.slice(0, 9) + (places && rest.length ? '.' + rest.join('').slice(0, places) : '');
 }
 
 // ---- Comboboxes ----
@@ -384,12 +390,9 @@ function render() {
   }));
 }
 for (const id of ['rate', 'quantity', 'challans', 'discount']) {
-  $(id).addEventListener('input', () => { $(id).value = clean($(id).value, id !== 'challans'); });
+  $(id).addEventListener('input', () => { $(id).value = clean($(id).value, PLACES[id]); });
   $(id).addEventListener('focus', () => { open = null; render(); });
-  if (id !== 'challans') $(id).addEventListener('change', () => {
-    if (num($(id).value) !== null) $(id).value = num($(id).value).toFixed(DECIMALS);
-    render();
-  });
+  $(id).addEventListener('change', () => { $(id).value = tidy(id, $(id).value); render(); });
 }
 document.querySelector('main').addEventListener('input', render);
 $('date').addEventListener('change', () => { if (!$('date').value) $('date').value = today(); render(); });
@@ -397,7 +400,7 @@ document.addEventListener('click', e => {
   if (open && e.target.isConnected && !e.target.closest('.combo') && !e.target.closest('.edit')) { open = null; render(); }
 });
 function fillForm(order) {
-  FIELDS.forEach(f => { $(f).value = order && order[f] || ''; });
+  FIELDS.forEach(f => { $(f).value = order ? tidy(f, order[f]) : ''; });
   $('date').value = order ? order.date : today();
   orderId = order ? order.id : null;
   const party = order && findParty(order.party);
@@ -409,7 +412,7 @@ function fillForm(order) {
 /** True when nothing typed would be lost, or the user agrees to lose it. */
 function canLeaveForm() {
   const now = readForm(), was = orders.find(o => o.id === orderId);
-  const changed = was ? ['date', ...FIELDS].some(f => now[f] !== (was[f] || '')) : FIELDS.some(f => now[f]);
+  const changed = was ? ['date', ...FIELDS].some(f => tidy(f, now[f]) !== tidy(f, was[f])) : FIELDS.some(f => now[f]);
   return !changed || confirm('The order on screen has not been shared. Clear it?');
 }
 
@@ -435,11 +438,11 @@ function drawInvoice(o) {
     }
     return lines;
   };
-  const unit = (value, suffix) => num(value) === null ? '' : (num(value) === 0 ? '0' : fmt(num(value))) + suffix;
+  const unit = (value, suffix) => num(value) === null ? '' : fmt(num(value)) + suffix;
   const rows = [
     ['Date', dateText(o)], ['Party name', o.party], ['Quality', o.quality || ''],
-    ['Rate', unit(o.rate, '')], ['Challan MTR', unit(o.quantity, ' mtr')],
-    ['No. of challan', count(num(o.challans))], ['Total', fmt(total(o)) + ' mtr', true],
+    ['Rate', num(o.rate) === null ? '' : fmtRate(num(o.rate))], ['Challan MTR', unit(o.quantity, ' mtr')],
+    ['No. of challan', unit(o.challans, '')], ['Total', fmt(total(o)) + ' mtr', true],
     ['Delivery address', o.address], ['Broker', o.broker],
     ['Discount', unit(o.discount, '%')], ['Payment terms', o.terms]
   ].filter(r => r[1].trim());
@@ -550,7 +553,7 @@ function renderOrders() {
     };
     row.append(line('b', o.party, fmt(total(o)) + ' mtr', 'i'),
                ...(o.quality ? [line('span', o.quality, '', 'em')] : []),
-               line('span', dateText(o), `${fmt(num(o.quantity))} × ${count(num(o.challans))}`, 'em'));
+               line('span', dateText(o), `${fmt(num(o.quantity))} × ${fmt(num(o.challans))}`, 'em'));
     row.onclick = () => viewOrder(o);
     return row;
   }));
