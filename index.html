@@ -23,7 +23,7 @@ button { font:inherit; color:var(--link); background:none; border:0; padding:0; 
 button:focus-visible, input:focus-visible, textarea:focus-visible { outline:2px solid var(--link); outline-offset:2px; border-radius:6px; }
 section { background:var(--card); border-radius:16px; padding:0 16px; margin-bottom:18px; }
 .row { position:relative; display:flex; align-items:center; gap:10px; min-height:52px; border-top:1px solid var(--line); }
-section > :first-child, section > :first-child > .row, [data-field=address] > .row { border-top:0; }
+section > :first-child, section > :first-child > .row, .linked > .row { border-top:0; }
 .row > label { flex:none; }
 .stack { flex:1; min-width:0; padding:9px 0; }
 .stack label { display:block; font-size:15px; color:var(--soft); }
@@ -45,8 +45,8 @@ textarea { display:block; resize:none; overflow:hidden; }
 .date span { color:var(--link); }
 .date input { position:absolute; inset:0; width:100%; height:100%; opacity:0; }
 .date input::-webkit-calendar-picker-indicator { position:absolute; inset:0; width:100%; height:100%; }
-#lockedText { margin:0; padding:4px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
-#saveAddress { width:100%; text-align:left; border-top:1px solid var(--line); }
+.locked p { margin:0; padding:4px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.save { width:100%; text-align:left; border-top:1px solid var(--line); }
 footer { position:fixed; left:0; right:0; bottom:0; background:var(--bg); border-top:1px solid var(--line); padding:10px 16px calc(env(safe-area-inset-bottom) + 10px); }
 footer > div { max-width:488px; margin:0 auto; text-align:center; }
 #problem { margin:0 0 8px; font-size:15px; color:var(--soft); }
@@ -96,17 +96,13 @@ footer > div { max-width:488px; margin:0 auto; text-align:center; }
 
   <section>
     <div class="row"><label for="quantity">Quantity</label><input class="num" id="quantity" inputmode="decimal" autocomplete="off" placeholder="0"><span class="unit">mtr</span></div>
+    <div class="combo" data-field="quality" data-label="Quality"></div>
     <div class="row"><label for="challans">No. of challan</label><input class="num" id="challans" inputmode="numeric" autocomplete="off" placeholder="0"></div>
     <div class="row total"><span>Total</span><output id="total"></output></div>
   </section>
 
   <section>
-    <div class="row" id="locked" hidden>
-      <div class="stack"><label>Delivery address</label><p id="lockedText"></p></div>
-      <button class="icon" id="edit" type="button" aria-label="Edit delivery address"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg></button>
-    </div>
     <div class="combo" data-field="address" data-label="Delivery address"></div>
-    <button id="saveAddress" type="button" hidden></button>
   </section>
 
   <section>
@@ -124,7 +120,7 @@ footer > div { max-width:488px; margin:0 auto; text-align:center; }
 <div id="orders" class="panel" role="dialog" aria-label="Orders" hidden><div>
   <div class="bar"><h1>Orders</h1><button id="closeOrders" type="button">Close</button></div>
   <button id="newOrder" class="primary" type="button">New order</button>
-  <input id="search" type="search" placeholder="Search party or date" aria-label="Search orders" autocomplete="off" autocorrect="off">
+  <input id="search" type="search" placeholder="Search party, quality or date" aria-label="Search orders" autocomplete="off" autocorrect="off">
   <section id="orderList"></section>
   <p id="noOrders"></p>
   <p id="sync" role="status"></p>
@@ -153,7 +149,7 @@ footer > div { max-width:488px; margin:0 auto; text-align:center; }
 <script>
 'use strict';
 const COMPANY = 'Foil Hub Pvt Ltd';
-const FIELDS = ['party', 'quantity', 'challans', 'address', 'broker', 'discount', 'terms'];
+const FIELDS = ['party', 'quantity', 'quality', 'challans', 'address', 'broker', 'discount', 'terms'];
 const $ = id => document.getElementById(id);
 const key = s => s.trim().split(/\s+/).join(' ').toLowerCase();
 const fmt = n => n.toLocaleString('en-IN', { maximumFractionDigits: 6 });
@@ -163,18 +159,26 @@ const sorted = list => list.sort((a, b) => a.localeCompare(b, undefined, { numer
 const load = (name, fallback) => {
   try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch { return fallback; }
 };
-const saved = load('saved', { parties: [], brokers: [], terms: [] });
+const saved = load('saved', { parties: [], brokers: [], terms: [], qualities: [] });
 const store = () => localStorage.setItem('saved', JSON.stringify(saved));
 let orders = load('orders', []);   // every order shared, newest first
 const storeOrders = () => localStorage.setItem('orders', JSON.stringify(orders));
 const findParty = name => saved.parties.find(p => key(p.name) === key(name));
 
-function saveParty(name, address) {
+// Each party remembers these; choosing the party fills them in.
+const LINKED = { address: 'delivery address', broker: 'broker' };
+function saveParty(name, values) {
   let party = findParty(name);
-  if (party && party.address === address.trim()) return;
-  if (party) party.address = address.trim();
-  else saved.parties.push(party = { name: name.trim(), address: address.trim() });
+  if (party && Object.keys(values).every(f => party[f] === values[f])) return;
+  if (!party) saved.parties.push(party = { name: name.trim(), address: '', broker: '' });
+  Object.assign(party, values);
   changed('party', party.name, { ...party });
+}
+/** What a party remembers. Parties saved before brokers were linked use their latest order. */
+function remembered(party, field) {
+  if (party[field] !== undefined) return party[field];
+  const last = orders.filter(o => key(o.party) === key(party.name)).sort((a, b) => b.date.localeCompare(a.date))[0];
+  return last && last[field] || '';
 }
 function addTo(kind, value) {
   const list = plain[kind]();
@@ -182,23 +186,25 @@ function addTo(kind, value) {
   list.push(value.trim());
   changed(kind, value, value.trim());
 }
-const plain = { broker: () => saved.brokers, terms: () => saved.terms };
+const plain = { broker: () => saved.brokers, terms: () => saved.terms, quality: () => saved.qualities };
 const lists = {
   party: () => sorted(saved.parties.map(p => p.name)),
   address: () => sorted([...new Map(saved.parties.filter(p => p.address).map(p => [key(p.address), p.address])).values()]),
   broker: () => sorted([...saved.brokers]),
-  terms: () => sorted([...saved.terms])
+  terms: () => sorted([...saved.terms]),
+  quality: () => sorted([...saved.qualities])
 };
 const removers = {
   party: v => { saved.parties = saved.parties.filter(p => key(p.name) !== key(v)); },
   broker: v => { saved.brokers = saved.brokers.filter(b => key(b) !== key(v)); },
-  terms: v => { saved.terms = saved.terms.filter(t => key(t) !== key(v)); }
+  terms: v => { saved.terms = saved.terms.filter(t => key(t) !== key(v)); },
+  quality: v => { saved.qualities = saved.qualities.filter(q => key(q) !== key(v)); }
 };
 
 // ---- Current order ----
 let orderId = null;        // set while the form holds an order that is already in Orders
-let owner = null;          // saved party the address belongs to; locks it behind the pencil
-let editingAddress = false;
+let owner = {};            // for each linked field, the saved party it was filled from; locks it behind the pencil
+let editing = {};          // linked fields opened with the pencil
 let open = null;           // combobox whose list is showing
 let filtering = false;     // typing narrows the list; the arrow shows everything
 
@@ -287,50 +293,69 @@ function renderCombo(box) {
   }));
 }
 
-// ---- Party and address ----
+// ---- Party, with its address and broker ----
 function partyChanged() {
-  if (owner && owner !== key($('party').value)) {
-    $('address').value = '';
-    owner = null;
-    editingAddress = false;
+  for (const f in LINKED) if (owner[f] && owner[f] !== key($('party').value)) {
+    $(f).value = '';
+    owner[f] = null;
+    editing[f] = false;
   }
 }
 function resolveParty() {
   const party = findParty($('party').value);
-  if (!party || !party.address || owner === key(party.name)) return false;
-  $('party').value = party.name;
-  $('address').value = party.address;
-  owner = key(party.name);
-  editingAddress = false;
-  return true;
+  let filled = false;
+  for (const f in LINKED) {
+    if (!party || !remembered(party, f) || owner[f] === key(party.name)) continue;
+    $('party').value = party.name;
+    $(f).value = remembered(party, f);
+    owner[f] = key(party.name);
+    editing[f] = false;
+    filled = true;
+  }
+  return filled;
 }
 $('party').addEventListener('input', partyChanged);
 $('party').addEventListener('change', () => { if (resolveParty()) render(); });
-$('edit').onclick = () => {
-  editingAddress = true;
-  render();
-  const a = $('address');
-  a.focus();
-  a.setSelectionRange(a.value.length, a.value.length);
-};
-$('saveAddress').onclick = () => {
-  saveParty($('party').value, $('address').value);
-  store();
-  editingAddress = false;
-  open = null;
-  if (!$('address').value.trim()) owner = null;
-  render();
-};
+const linkedParts = {};
+for (const f in LINKED) {
+  const box = document.querySelector(`[data-field=${f}]`), locked = document.createElement('div'), save = document.createElement('button');
+  box.classList.add('linked');
+  locked.className = 'row locked';
+  locked.innerHTML = `<div class="stack"><label>${box.dataset.label}</label><p></p></div>` +
+    `<button class="icon edit" type="button" aria-label="Edit ${LINKED[f]}"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg></button>`;
+  save.type = 'button'; save.className = 'save';
+  box.before(locked);
+  box.after(save);
+  linkedParts[f] = { box, locked, save };
+  locked.querySelector('button').onclick = () => {
+    editing[f] = true;
+    render();
+    $(f).focus();
+    $(f).setSelectionRange($(f).value.length, $(f).value.length);
+  };
+  save.onclick = () => {
+    const value = $(f).value.trim();
+    saveParty($('party').value, { [f]: value });
+    if (f === 'broker') addTo('broker', value);
+    store();
+    editing[f] = false;
+    open = null;
+    if (!value) owner[f] = null;
+    render();
+  };
+}
 
 // ---- Screen ----
 function render() {
   document.querySelectorAll('.combo').forEach(renderCombo);
-  const locked = owner !== null && !editingAddress;
-  $('locked').hidden = !locked;
-  document.querySelector('[data-field=address]').hidden = locked;
-  $('lockedText').textContent = $('address').value;
-  $('saveAddress').hidden = !(owner && editingAddress);
-  $('saveAddress').textContent = 'Save address for ' + $('party').value.trim();
+  for (const f in LINKED) {
+    const { box, locked, save } = linkedParts[f], isLocked = !!owner[f] && !editing[f];
+    locked.hidden = !isLocked;
+    box.hidden = isLocked;
+    locked.querySelector('p').textContent = $(f).value;
+    save.hidden = !(owner[f] && editing[f]);
+    save.textContent = `Save ${f} for ${$('party').value.trim()}`;
+  }
   const a = $('address');
   a.style.height = 'auto';
   a.style.height = a.scrollHeight + 'px';
@@ -353,22 +378,22 @@ for (const id of ['quantity', 'challans', 'discount']) {
 document.querySelector('main').addEventListener('input', render);
 $('date').addEventListener('change', () => { if (!$('date').value) $('date').value = today(); render(); });
 document.addEventListener('click', e => {
-  if (open && e.target.isConnected && !e.target.closest('.combo') && !e.target.closest('#edit')) { open = null; render(); }
+  if (open && e.target.isConnected && !e.target.closest('.combo') && !e.target.closest('.edit')) { open = null; render(); }
 });
 function fillForm(order) {
-  FIELDS.forEach(f => { $(f).value = order ? order[f] : ''; });
+  FIELDS.forEach(f => { $(f).value = order && order[f] || ''; });
   $('date').value = order ? order.date : today();
   orderId = order ? order.id : null;
   const party = order && findParty(order.party);
-  owner = party && order.address && key(party.address) === key(order.address) ? key(order.party) : null;
-  editingAddress = false; open = null;
+  owner = {}; editing = {}; open = null;
+  for (const f in LINKED) if (party && order[f] && key(remembered(party, f)) === key(order[f])) owner[f] = key(order.party);
   render();
   scrollTo(0, 0);
 }
 /** True when nothing typed would be lost, or the user agrees to lose it. */
 function canLeaveForm() {
   const now = readForm(), was = orders.find(o => o.id === orderId);
-  const changed = was ? ['date', ...FIELDS].some(f => now[f] !== was[f]) : FIELDS.some(f => now[f]);
+  const changed = was ? ['date', ...FIELDS].some(f => now[f] !== (was[f] || '')) : FIELDS.some(f => now[f]);
   return !changed || confirm('The order on screen has not been shared. Clear it?');
 }
 
@@ -397,7 +422,7 @@ function drawInvoice(o) {
   const unit = (value, suffix) => num(value) === null ? '' : fmt(num(value)) + suffix;
   const rows = [
     ['Date', dateText(o)], ['Party name', o.party], ['Quantity', unit(o.quantity, ' mtr')],
-    ['No. of challan', unit(o.challans, '')], ['Total', fmt(total(o)) + ' mtr', true],
+    ['Quality', o.quality || ''],    ['No. of challan', unit(o.challans, '')], ['Total', fmt(total(o)) + ' mtr', true],
     ['Delivery address', o.address], ['Broker', o.broker],
     ['Discount', unit(o.discount, '%')], ['Payment terms', o.terms]
   ].filter(r => r[1].trim());
@@ -457,19 +482,24 @@ $('share').onclick = async () => {
   open = null;
   const order = { id: orderId || Date.now().toString(36) + Math.random().toString(36).slice(2, 5), ...readForm() };
   const was = orders.find(o => o.id === order.id);
-  // An old order keeps its own address without undoing a newer one saved for the party.
-  const sameAddress = was && key(was.party) === key(order.party) && was.address === order.address;
-  if (!findParty(order.party) || order.address && !sameAddress) saveParty(order.party, order.address);
+  // An old order keeps its own address and broker without undoing newer ones saved for the party.
+  const values = {};
+  for (const f in LINKED) {
+    const same = was && key(was.party) === key(order.party) && (was[f] || '') === order[f];
+    if (order[f] && !same) values[f] = order[f];
+  }
+  saveParty(order.party, values);
   addTo('broker', order.broker);
   addTo('terms', order.terms);
+  addTo('quality', order.quality);
   store();
   const at = orders.findIndex(o => o.id === order.id);
   if (at < 0) orders.unshift(order); else orders[at] = order;
   storeOrders();
   changed('order', order.id, order);
   orderId = order.id;
-  editingAddress = false;
-  owner = order.address ? key(order.party) : null;
+  editing = {}; owner = {};
+  for (const f in LINKED) if (order[f]) owner[f] = key(order.party);
   render();
   // Once sent, the form is cleared so the next order cannot overwrite this one.
   if (await sharePhoto(order) && orderId === order.id) fillForm(null);
@@ -486,7 +516,7 @@ function viewOrder(order, help = false) {
 }
 function renderOrders() {
   const words = key($('search').value);
-  const shown = orders.filter(o => key(o.party + ' ' + dateText(o)).includes(words))
+  const shown = orders.filter(o => key(o.party + ' ' + (o.quality || '') + ' ' + dateText(o)).includes(words))
     .sort((a, b) => b.date.localeCompare(a.date));
   $('orderList').hidden = !shown.length;
   $('search').hidden = !orders.length;
@@ -501,6 +531,7 @@ function renderOrders() {
       el.append(a, b); return el;
     };
     row.append(line('b', o.party, fmt(total(o)) + ' mtr', 'i'),
+               ...(o.quality ? [line('span', o.quality, '', 'em')] : []),
                line('span', dateText(o), `${fmt(num(o.quantity))} × ${fmt(num(o.challans))}`, 'em'));
     row.onclick = () => viewOrder(o);
     return row;
@@ -534,12 +565,18 @@ $('deleteOrder').onclick = () => {
 // ---- Online copy ----
 // Everything is kept on the phone first. Changes wait in the outbox until the server has them.
 const OVERLAP = 5 * 60 * 1000;   // re-reads a little, in case two devices saved at the same moment
+const keep = (name, value) => localStorage.setItem(name, JSON.stringify(value));
 let outbox = load('outbox', {});
 let since = load('since', 0);    // time of the newest change received
 let synced = load('synced', false);
+if (!saved.qualities) {   // saved by a version without Quality, so read everything online once more
+  saved.qualities = [];
+  since = 0;
+  keep('since', 0);
+  store();
+}
 let online = false, syncError = '', stopListening = null;
 const sending = {};
-const keep = (name, value) => localStorage.setItem(name, JSON.stringify(value));
 const itemId = (kind, name) => kind + ':' + (kind === 'order' ? name : key(name)).replace(/%/g, '%25').replace(/\//g, '%2F');
 
 function changed(kind, name, data) {
@@ -598,6 +635,7 @@ function receive(changes, fromServer) {
     saved.parties.forEach(p => add('party', p.name, { ...p }));
     saved.brokers.forEach(b => add('broker', b, b));
     saved.terms.forEach(t => add('terms', t, t));
+    saved.qualities.forEach(q => add('quality', q, q));
     synced = true;
     keep('synced', true);
   }
@@ -607,8 +645,8 @@ function receive(changes, fromServer) {
 }
 function showChanges() {
   if (orderId && !orders.some(o => o.id === orderId)) orderId = null;
-  const party = !orderId && owner && !editingAddress && findParty($('party').value);
-  if (party && party.address) $('address').value = party.address;
+  const party = !orderId && findParty($('party').value);
+  for (const f in LINKED) if (party && owner[f] && !editing[f] && remembered(party, f)) $(f).value = remembered(party, f);
   render();
   if (!$('orders').hidden) renderOrders();
   if (!$('photo').hidden) {
@@ -664,7 +702,7 @@ const draft = load('draft', null);
 $('date').value = draft && draft.day === today() && draft.date || today();
 if (draft) {
   FIELDS.forEach(f => { $(f).value = draft.values[f] || ''; });
-  owner = draft.owner;
+  owner = typeof draft.owner === 'string' ? { address: draft.owner } : draft.owner || {};
   orderId = orders.some(o => o.id === draft.orderId) ? draft.orderId : null;
 }
 render();
