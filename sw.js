@@ -1,10 +1,12 @@
 // Keeps a copy of the app on the phone so it opens without internet.
-const CACHE = 'foilhub-1';
-const FILES = ['./', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
+const CACHE = 'foilhub-2';
+const FILES = ['./', 'cloud-1.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
-self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('activate', e => e.waitUntil(
+  caches.keys().then(names => Promise.all(names.filter(n => n !== CACHE).map(n => caches.delete(n)))).then(() => self.clients.claim())
+));
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(caches.open(CACHE).then(async cache => {

@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/cloud.js --bundle --minify --format=iife --target=safari16 --define:EMULATOR=false --outfile=cloud-1.js"
+  },
+  "devDependencies": { "esbuild": "0.28.2", "firebase": "13.5.1" }
+}

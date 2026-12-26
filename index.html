@@ -57,7 +57,7 @@ footer > div { max-width:488px; margin:0 auto; text-align:center; }
 #editing { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:-6px 0 12px; font-size:15px; color:var(--soft); }
 #editing button { flex:none; }
 .panel { position:fixed; inset:0; z-index:2; background:var(--bg); overflow:auto; overscroll-behavior:contain; padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 24px); }
-.panel > div { max-width:488px; margin:0 auto; }
+.panel > div, .panel > form { max-width:488px; margin:0 auto; }
 .bar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
 .primary { width:100%; min-height:52px; border-radius:26px; background:var(--share); color:#fff; font-weight:600; }
 #photo { z-index:3; }
@@ -75,6 +75,12 @@ footer > div { max-width:488px; margin:0 auto; text-align:center; }
 .order b i { font-style:normal; flex:none; }
 .order > span { font-size:15px; color:var(--soft); }
 .order em { font-style:normal; }
+#login { z-index:4; }
+#login section { margin:18px 0; }
+#login p { color:var(--soft); }
+#loginProblem { min-height:23px; }
+#sync { font-size:15px; color:var(--soft); text-align:center; }
+#signOut { display:block; margin:0 auto; }
 #noOrders { color:var(--soft); text-align:center; }
 </style>
 </head>
@@ -121,6 +127,8 @@ footer > div { max-width:488px; margin:0 auto; text-align:center; }
   <input id="search" type="search" placeholder="Search party or date" aria-label="Search orders" autocomplete="off" autocorrect="off">
   <section id="orderList"></section>
   <p id="noOrders"></p>
+  <p id="sync" role="status"></p>
+  <button id="signOut" type="button">Sign out</button>
 </div></div>
 
 <div id="photo" class="panel" role="dialog" aria-label="Order invoice" hidden><div>
@@ -130,6 +138,17 @@ footer > div { max-width:488px; margin:0 auto; text-align:center; }
   <button id="reshare" class="primary" type="button">Share to WhatsApp</button>
   <div class="bar actions"><button id="editOrder" type="button">Edit order</button><button id="deleteOrder" class="danger" type="button">Delete</button></div>
 </div></div>
+
+<div id="login" class="panel" role="dialog" aria-label="Sign in" hidden><form>
+  <h1>Foil Hub Pvt Ltd</h1>
+  <p>Sign in to see your orders on this device.</p>
+  <section>
+    <div class="row"><div class="stack"><label for="username">Username</label><input id="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></div></div>
+    <div class="row"><div class="stack"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div></div>
+  </section>
+  <p id="loginProblem" role="alert"></p>
+  <button id="signIn" class="primary">Sign in</button>
+</form></div>
 
 <script>
 'use strict';
@@ -151,13 +170,19 @@ const storeOrders = () => localStorage.setItem('orders', JSON.stringify(orders))
 const findParty = name => saved.parties.find(p => key(p.name) === key(name));
 
 function saveParty(name, address) {
-  const party = findParty(name);
+  let party = findParty(name);
+  if (party && party.address === address.trim()) return;
   if (party) party.address = address.trim();
-  else saved.parties.push({ name: name.trim(), address: address.trim() });
+  else saved.parties.push(party = { name: name.trim(), address: address.trim() });
+  changed('party', party.name, { ...party });
 }
-function addTo(list, value) {
-  if (value.trim() && !list.some(v => key(v) === key(value))) list.push(value.trim());
+function addTo(kind, value) {
+  const list = plain[kind]();
+  if (!value.trim() || list.some(v => key(v) === key(value))) return;
+  list.push(value.trim());
+  changed(kind, value, value.trim());
 }
+const plain = { broker: () => saved.brokers, terms: () => saved.terms };
 const lists = {
   party: () => sorted(saved.parties.map(p => p.name)),
   address: () => sorted([...new Map(saved.parties.filter(p => p.address).map(p => [key(p.address), p.address])).values()]),
@@ -254,7 +279,7 @@ function renderCombo(box) {
       drop.type = 'button'; drop.className = 'icon drop'; drop.innerHTML = CROSS;
       drop.setAttribute('aria-label', 'Remove ' + value);
       drop.onclick = () => {
-        if (confirm(`Remove "${value}" from the saved list?`)) { removers[field](value); store(); render(); }
+        if (confirm(`Remove "${value}" from the saved list?`)) { removers[field](value); store(); changed(field, value, null); render(); }
       };
       row.append(drop);
     }
@@ -430,17 +455,18 @@ async function sharePhoto(order) {
 
 $('share').onclick = async () => {
   open = null;
-  const order = { id: orderId || Date.now().toString(36), ...readForm() };
+  const order = { id: orderId || Date.now().toString(36) + Math.random().toString(36).slice(2, 5), ...readForm() };
   const was = orders.find(o => o.id === order.id);
   // An old order keeps its own address without undoing a newer one saved for the party.
   const sameAddress = was && key(was.party) === key(order.party) && was.address === order.address;
   if (!findParty(order.party) || order.address && !sameAddress) saveParty(order.party, order.address);
-  addTo(saved.brokers, order.broker);
-  addTo(saved.terms, order.terms);
+  addTo('broker', order.broker);
+  addTo('terms', order.terms);
   store();
   const at = orders.findIndex(o => o.id === order.id);
   if (at < 0) orders.unshift(order); else orders[at] = order;
   storeOrders();
+  changed('order', order.id, order);
   orderId = order.id;
   editingAddress = false;
   owner = order.address ? key(order.party) : null;
@@ -499,9 +525,138 @@ $('deleteOrder').onclick = () => {
   if (!confirm(`Delete this order for ${viewing.party}? This cannot be undone.`)) return;
   orders = orders.filter(o => o.id !== viewing.id);
   storeOrders();
+  changed('order', viewing.id, null);
   if (orderId === viewing.id) fillForm(null);
   $('photo').hidden = true;
   renderOrders();
+};
+
+// ---- Online copy ----
+// Everything is kept on the phone first. Changes wait in the outbox until the server has them.
+const OVERLAP = 5 * 60 * 1000;   // re-reads a little, in case two devices saved at the same moment
+let outbox = load('outbox', {});
+let since = load('since', 0);    // time of the newest change received
+let synced = load('synced', false);
+let online = false, syncError = '', stopListening = null;
+const sending = {};
+const keep = (name, value) => localStorage.setItem(name, JSON.stringify(value));
+const itemId = (kind, name) => kind + ':' + (kind === 'order' ? name : key(name)).replace(/%/g, '%25').replace(/\//g, '%2F');
+
+function changed(kind, name, data) {
+  outbox[itemId(kind, name)] = { kind, data, n: Math.random() };
+  keep('outbox', outbox);
+  send();
+}
+function send() {
+  if (stopListening) for (const [id, item] of Object.entries(outbox)) {
+    if (sending[id] === item.n) continue;
+    sending[id] = item.n;
+    cloud.send(id, item.kind, item.data).then(() => {
+      if (outbox[id] && outbox[id].n === item.n) { delete outbox[id]; keep('outbox', outbox); }
+      showSync();
+    }, failed);
+  }
+  showSync();
+}
+function failed(e) {
+  console.error(e);
+  syncError = e.code === 'permission-denied' ? 'This login is not allowed to save online.' : 'Could not save online. Close the app and open it again.';
+  showSync();
+}
+function showSync() {
+  const waiting = Object.keys(outbox).length;
+  $('sync').textContent = syncError || (waiting ? 'Waiting for internet to save the latest changes online.'
+    : online ? 'All orders are saved online.' : 'Offline. Showing the orders on this phone.');
+}
+/** Puts one change from the server into the phone's copy. */
+function applyChange({ id, kind, data }) {
+  if (kind === 'order') {
+    const orderKey = id.slice('order:'.length);
+    orders = orders.filter(o => o.id !== orderKey);
+    if (data) orders.push(data);
+  } else if (kind === 'party') {
+    saved.parties = saved.parties.filter(p => itemId(kind, p.name) !== id);
+    if (data) saved.parties.push(data);
+  } else if (plain[kind]) {
+    const list = plain[kind]();
+    list.splice(0, list.length, ...list.filter(v => itemId(kind, v) !== id), ...(data ? [data] : []));
+  }
+}
+function receive(changes, fromServer) {
+  if (fromServer) online = true;
+  const before = JSON.stringify([orders, saved]);
+  changes.filter(c => !outbox[c.id]).forEach(applyChange);
+  orders.sort((a, b) => a.id < b.id ? 1 : -1);
+  store();
+  storeOrders();
+  for (const c of changes) since = Math.max(since, c.at);
+  if (fromServer && !synced) {
+    // First time on this phone: whatever was saved here before joins the online copy.
+    const known = new Set(changes.map(c => c.id));
+    const add = (kind, name, data) => { if (!known.has(itemId(kind, name))) changed(kind, name, data); };
+    orders.forEach(o => add('order', o.id, o));
+    saved.parties.forEach(p => add('party', p.name, { ...p }));
+    saved.brokers.forEach(b => add('broker', b, b));
+    saved.terms.forEach(t => add('terms', t, t));
+    synced = true;
+    keep('synced', true);
+  }
+  if (synced) keep('since', since);
+  if (JSON.stringify([orders, saved]) !== before) showChanges();
+  showSync();
+}
+function showChanges() {
+  if (orderId && !orders.some(o => o.id === orderId)) orderId = null;
+  const party = !orderId && owner && !editingAddress && findParty($('party').value);
+  if (party && party.address) $('address').value = party.address;
+  render();
+  if (!$('orders').hidden) renderOrders();
+  if (!$('photo').hidden) {
+    const now = orders.find(o => o.id === viewing.id);
+    if (!now) $('photo').hidden = true;
+    else if (JSON.stringify(now) !== JSON.stringify(viewing)) viewOrder(now, !$('photoHelp').hidden);
+  }
+}
+function connect() {
+  cloud.onUser(user => {
+    if (stopListening) { stopListening(); stopListening = null; }
+    keep('signedIn', !!user);
+    $('login').hidden = !!user;
+    if (!user) return;
+    online = false; syncError = '';
+    for (const id in sending) delete sending[id];
+    stopListening = cloud.listen(synced ? Math.max(0, since - OVERLAP) : 0, receive, failed);
+    send();
+  });
+}
+document.querySelector('#login form').onsubmit = async e => {
+  e.preventDefault();
+  const name = $('username').value.trim().toLowerCase();
+  $('loginProblem').textContent = '';
+  $('signIn').disabled = true;
+  try {
+    if (!window.cloud) throw { code: 'auth/network-request-failed' };
+    await cloud.signIn(name.includes('@') ? name : name + '@foilhub.invalid', $('password').value);
+    $('password').value = '';
+  } catch (error) {
+    $('loginProblem').textContent = {
+      'auth/network-request-failed': 'No internet. Connect and try again.',
+      'auth/too-many-requests': 'Too many tries. Wait a few minutes and try again.',
+      'auth/invalid-credential': 'Wrong username or password.',
+      'auth/invalid-email': 'Wrong username or password.',
+      'auth/wrong-password': 'Wrong username or password.',
+      'auth/user-not-found': 'Wrong username or password.'
+    }[error.code] || 'Could not sign in. Try again.';
+  }
+  $('signIn').disabled = false;
+};
+$('signOut').onclick = async () => {
+  if (Object.keys(outbox).length) return alert('Some changes are not saved online yet. Connect to the internet and wait a moment, then sign out.');
+  if (!window.cloud || !confirm('Sign out? Orders are removed from this device and stay saved online.')) return;
+  if (stopListening) { stopListening(); stopListening = null; }
+  await cloud.signOut();
+  localStorage.clear();
+  location.reload();
 };
 
 // ---- Start ----
@@ -513,8 +668,12 @@ if (draft) {
   orderId = orders.some(o => o.id === draft.orderId) ? draft.orderId : null;
 }
 render();
+$('login').hidden = load('signedIn', false);
+showSync();
+if (window.cloud) connect(); else addEventListener('cloudready', connect, { once: true });
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>
+<script src="cloud-1.js" async></script>
 </body>
 </html>
