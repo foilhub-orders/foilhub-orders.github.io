@@ -100,7 +100,7 @@ header h1 { flex:1; font-size:24px; }
 
   <section>
     <div class="combo" data-field="quality" data-label="Quality"></div>
-    <div class="row"><label for="rate">Rate</label><input class="num" id="rate" inputmode="decimal" autocomplete="off" placeholder="0.00"></div>
+    <div class="row"><label for="rate">Rate</label><input class="num" id="rate" inputmode="decimal" autocomplete="off" placeholder="0.00"><span class="unit">/mtr</span></div>
     <div class="row"><label for="quantity">Challan MTR</label><input class="num" id="quantity" inputmode="decimal" autocomplete="off" placeholder="0"><span class="unit">mtr</span></div>
     <div class="row"><label for="challans">No. of challan</label><input class="num" id="challans" inputmode="numeric" autocomplete="off" placeholder="0"></div>
     <div class="row total"><span>Total</span><output id="total"></output></div>
@@ -442,7 +442,7 @@ function drawInvoice(o) {
   const unit = (value, suffix) => num(value) === null ? '' : fmt(num(value)) + suffix;
   const rows = [
     ['Date', dateText(o)], ['Party name', o.party], ['Quality', o.quality || ''],
-    ['Rate', num(o.rate) === null ? '' : fmtRate(num(o.rate))], ['Challan MTR', unit(o.quantity, ' mtr')],
+    ['Rate', num(o.rate) === null ? '' : fmtRate(num(o.rate)) + '/mtr'], ['Challan MTR', unit(o.quantity, ' mtr')],
     ['No. of challan', unit(o.challans, '')], ['Total', fmt(total(o)) + ' mtr', true],
     ['Delivery address', o.address], ['Broker', o.broker],
     ['Discount', unit(o.discount, '%')], ['Payment days', o.terms]
