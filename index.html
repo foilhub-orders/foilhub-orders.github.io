@@ -51,6 +51,9 @@ footer { position:fixed; left:0; right:0; bottom:0; background:var(--bg); border
 footer > div { max-width:488px; margin:0 auto; text-align:center; }
 #problem { margin:0 0 8px; font-size:15px; color:var(--soft); }
 #share:disabled { opacity:.4; }
+#showOrders { flex:none; display:flex; align-items:center; gap:8px; min-height:46px; padding:0 18px 0 15px; border-radius:23px; background:#172645; color:#fff; font-weight:600; }
+#showOrders svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2.4; stroke-linecap:round; }
+@media (prefers-color-scheme: dark) { #showOrders { background:#e0b06a; color:#111; } }
 #editing { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:-6px 0 12px; font-size:15px; color:var(--soft); }
 #editing button { flex:none; }
 .panel { position:fixed; inset:0; z-index:2; background:var(--bg); overflow:auto; overscroll-behavior:contain; padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 24px); }
@@ -77,7 +80,7 @@ footer > div { max-width:488px; margin:0 auto; text-align:center; }
 </head>
 <body>
 <main>
-  <header><h1>Foil Hub Pvt Ltd</h1><button id="showOrders" type="button">Orders</button></header>
+  <header><h1>Foil Hub Pvt Ltd</h1><button id="showOrders" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Orders</button></header>
   <div id="editing" hidden><span>Editing a saved order</span><button id="stopEditing" type="button">New order</button></div>
 
   <section>
