@@ -113,7 +113,7 @@ header h1 { flex:1; font-size:24px; }
   <section>
     <div class="combo" data-field="broker" data-label="Broker"></div>
     <div class="row"><label for="discount">Discount</label><input class="num" id="discount" inputmode="decimal" autocomplete="off" placeholder="0"><span class="unit">%</span></div>
-    <div class="combo" data-field="terms" data-label="Payment terms"></div>
+    <div class="row"><div class="stack"><label for="terms">Payment days</label><input id="terms" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="Type here"></div></div>
   </section>
 </main>
 
@@ -166,7 +166,8 @@ const sorted = list => list.sort((a, b) => a.localeCompare(b, undefined, { numer
 const load = (name, fallback) => {
   try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch { return fallback; }
 };
-const saved = load('saved', { parties: [], brokers: [], terms: [], qualities: [] });
+const saved = load('saved', { parties: [], brokers: [], qualities: [] });
+delete saved.terms;   // payment days are typed fresh each time
 const store = () => localStorage.setItem('saved', JSON.stringify(saved));
 let orders = load('orders', []);   // every order shared, newest first
 const storeOrders = () => localStorage.setItem('orders', JSON.stringify(orders));
@@ -193,18 +194,16 @@ function addTo(kind, value) {
   list.push(value.trim());
   changed(kind, value, value.trim());
 }
-const plain = { broker: () => saved.brokers, terms: () => saved.terms, quality: () => saved.qualities };
+const plain = { broker: () => saved.brokers, quality: () => saved.qualities };
 const lists = {
   party: () => sorted(saved.parties.map(p => p.name)),
   address: () => sorted([...new Map(saved.parties.filter(p => p.address).map(p => [key(p.address), p.address])).values()]),
   broker: () => sorted([...saved.brokers]),
-  terms: () => sorted([...saved.terms]),
   quality: () => sorted([...saved.qualities])
 };
 const removers = {
   party: v => { saved.parties = saved.parties.filter(p => key(p.name) !== key(v)); },
   broker: v => { saved.brokers = saved.brokers.filter(b => key(b) !== key(v)); },
-  terms: v => { saved.terms = saved.terms.filter(t => key(t) !== key(v)); },
   quality: v => { saved.qualities = saved.qualities.filter(q => key(q) !== key(v)); }
 };
 
@@ -245,7 +244,7 @@ function problem(o) {
   if (!o.address) return 'Enter the delivery address to share';
   if (!o.broker) return 'Enter the broker to share';
   if (num(o.discount) > 100) return 'Discount cannot be more than 100%';
-  if (!o.terms) return 'Enter the payment terms to share';
+  if (!o.terms) return 'Enter the payment days to share';
   return '';
 }
 function clean(text, places) {
@@ -394,6 +393,8 @@ for (const id of ['rate', 'quantity', 'challans', 'discount']) {
   $(id).addEventListener('focus', () => { open = null; render(); });
   $(id).addEventListener('change', () => { $(id).value = tidy(id, $(id).value); render(); });
 }
+$('terms').addEventListener('focus', () => { open = null; render(); });
+$('terms').addEventListener('keydown', e => { if (e.key === 'Enter') $('terms').blur(); });
 document.querySelector('main').addEventListener('input', render);
 $('date').addEventListener('change', () => { if (!$('date').value) $('date').value = today(); render(); });
 document.addEventListener('click', e => {
@@ -444,7 +445,7 @@ function drawInvoice(o) {
     ['Rate', num(o.rate) === null ? '' : fmtRate(num(o.rate))], ['Challan MTR', unit(o.quantity, ' mtr')],
     ['No. of challan', unit(o.challans, '')], ['Total', fmt(total(o)) + ' mtr', true],
     ['Delivery address', o.address], ['Broker', o.broker],
-    ['Discount', unit(o.discount, '%')], ['Payment terms', o.terms]
+    ['Discount', unit(o.discount, '%')], ['Payment days', o.terms]
   ].filter(r => r[1].trim());
   c.font = `600 17px ${SANS}`;
   for (const r of rows) r.lines = r[2] ? [r[1]] : wrap(r[1], W - PAD * 2 - LABEL);
@@ -511,7 +512,6 @@ $('share').onclick = async () => {
   }
   saveParty(order.party, values);
   addTo('broker', order.broker);
-  addTo('terms', order.terms);
   addTo('quality', order.quality);
   store();
   const at = orders.findIndex(o => o.id === order.id);
@@ -655,7 +655,6 @@ function receive(changes, fromServer) {
     orders.forEach(o => add('order', o.id, o));
     saved.parties.forEach(p => add('party', p.name, { ...p }));
     saved.brokers.forEach(b => add('broker', b, b));
-    saved.terms.forEach(t => add('terms', t, t));
     saved.qualities.forEach(q => add('quality', q, q));
     synced = true;
     keep('synced', true);
