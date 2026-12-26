@@ -95,8 +95,8 @@ footer > div { max-width:488px; margin:0 auto; text-align:center; }
   </section>
 
   <section>
-    <div class="row"><label for="quantity">Quantity</label><input class="num" id="quantity" inputmode="decimal" autocomplete="off" placeholder="0"><span class="unit">mtr</span></div>
     <div class="combo" data-field="quality" data-label="Quality"></div>
+    <div class="row"><label for="quantity">Quantity</label><input class="num" id="quantity" inputmode="decimal" autocomplete="off" placeholder="0"><span class="unit">mtr</span></div>
     <div class="row"><label for="challans">No. of challan</label><input class="num" id="challans" inputmode="numeric" autocomplete="off" placeholder="0"></div>
     <div class="row total"><span>Total</span><output id="total"></output></div>
   </section>
@@ -421,8 +421,8 @@ function drawInvoice(o) {
   };
   const unit = (value, suffix) => num(value) === null ? '' : fmt(num(value)) + suffix;
   const rows = [
-    ['Date', dateText(o)], ['Party name', o.party], ['Quantity', unit(o.quantity, ' mtr')],
-    ['Quality', o.quality || ''],    ['No. of challan', unit(o.challans, '')], ['Total', fmt(total(o)) + ' mtr', true],
+    ['Date', dateText(o)], ['Party name', o.party], ['Quality', o.quality || ''],
+    ['Quantity', unit(o.quantity, ' mtr')],    ['No. of challan', unit(o.challans, '')], ['Total', fmt(total(o)) + ' mtr', true],
     ['Delivery address', o.address], ['Broker', o.broker],
     ['Discount', unit(o.discount, '%')], ['Payment terms', o.terms]
   ].filter(r => r[1].trim());
