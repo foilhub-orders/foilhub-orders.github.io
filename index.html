@@ -100,7 +100,8 @@ header h1 { flex:1; font-size:24px; }
 
   <section>
     <div class="combo" data-field="quality" data-label="Quality"></div>
-    <div class="row"><label for="quantity">Quantity</label><input class="num" id="quantity" inputmode="decimal" autocomplete="off" placeholder="0"><span class="unit">mtr</span></div>
+    <div class="row"><label for="rate">Rate</label><input class="num" id="rate" inputmode="decimal" autocomplete="off" placeholder="0"></div>
+    <div class="row"><label for="quantity">Challan MTR</label><input class="num" id="quantity" inputmode="decimal" autocomplete="off" placeholder="0"><span class="unit">mtr</span></div>
     <div class="row"><label for="challans">No. of challan</label><input class="num" id="challans" inputmode="numeric" autocomplete="off" placeholder="0"></div>
     <div class="row total"><span>Total</span><output id="total"></output></div>
   </section>
@@ -153,7 +154,8 @@ header h1 { flex:1; font-size:24px; }
 <script>
 'use strict';
 const COMPANY = 'Foil Hub Pvt Ltd';
-const FIELDS = ['party', 'quantity', 'quality', 'challans', 'address', 'broker', 'discount', 'terms'];
+const FIELDS = ['party', 'quality', 'rate', 'quantity', 'challans', 'address', 'broker', 'discount', 'terms'];
+const NOT_SAVED = ['rate', 'discount'];   // shown on the shared photo, never recorded in Orders or online
 const $ = id => document.getElementById(id);
 const key = s => s.trim().split(/\s+/).join(' ').toLowerCase();
 const fmt = n => n.toLocaleString('en-IN', { maximumFractionDigits: 6 });
@@ -229,7 +231,7 @@ const total = o => {
 };
 function problem(o) {
   if (!o.party) return 'Enter the party name to share';
-  if (!(num(o.quantity) > 0)) return 'Enter the quantity to share';
+  if (!(num(o.quantity) > 0)) return 'Enter the challan MTR to share';
   if (!(num(o.challans) > 0)) return 'Enter the number of challans to share';
   if (num(o.discount) > 100) return 'Discount cannot be more than 100%';
   return '';
@@ -375,7 +377,7 @@ function render() {
     day: today(), date: $('date').value, owner, orderId, values: Object.fromEntries(FIELDS.map(f => [f, $(f).value]))
   }));
 }
-for (const id of ['quantity', 'challans', 'discount']) {
+for (const id of ['rate', 'quantity', 'challans', 'discount']) {
   $(id).addEventListener('input', () => { $(id).value = clean($(id).value, id !== 'challans'); });
   $(id).addEventListener('focus', () => { open = null; render(); });
 }
@@ -426,7 +428,8 @@ function drawInvoice(o) {
   const unit = (value, suffix) => num(value) === null ? '' : fmt(num(value)) + suffix;
   const rows = [
     ['Date', dateText(o)], ['Party name', o.party], ['Quality', o.quality || ''],
-    ['Quantity', unit(o.quantity, ' mtr')],    ['No. of challan', unit(o.challans, '')], ['Total', fmt(total(o)) + ' mtr', true],
+    ['Rate', unit(o.rate, '')], ['Challan MTR', unit(o.quantity, ' mtr')],
+    ['No. of challan', unit(o.challans, '')], ['Total', fmt(total(o)) + ' mtr', true],
     ['Delivery address', o.address], ['Broker', o.broker],
     ['Discount', unit(o.discount, '%')], ['Payment terms', o.terms]
   ].filter(r => r[1].trim());
@@ -498,9 +501,11 @@ $('share').onclick = async () => {
   addTo('quality', order.quality);
   store();
   const at = orders.findIndex(o => o.id === order.id);
-  if (at < 0) orders.unshift(order); else orders[at] = order;
+  const record = { ...order };
+  for (const f of NOT_SAVED) delete record[f];
+  if (at < 0) orders.unshift(record); else orders[at] = record;
   storeOrders();
-  changed('order', order.id, order);
+  changed('order', order.id, record);
   orderId = order.id;
   editing = {}; owner = {};
   for (const f in LINKED) if (order[f]) owner[f] = key(order.party);
@@ -656,7 +661,7 @@ function showChanges() {
   if (!$('photo').hidden) {
     const now = orders.find(o => o.id === viewing.id);
     if (!now) $('photo').hidden = true;
-    else if (JSON.stringify(now) !== JSON.stringify(viewing)) viewOrder(now, !$('photoHelp').hidden);
+    else if (['date', ...FIELDS].some(f => !NOT_SAVED.includes(f) && (now[f] || '') !== (viewing[f] || ''))) viewOrder(now, !$('photoHelp').hidden);
   }
 }
 function connect() {
