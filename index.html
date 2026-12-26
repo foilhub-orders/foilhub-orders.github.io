@@ -100,8 +100,8 @@ header h1 { flex:1; font-size:24px; }
 
   <section>
     <div class="combo" data-field="quality" data-label="Quality"></div>
-    <div class="row"><label for="rate">Rate</label><input class="num" id="rate" inputmode="decimal" autocomplete="off" placeholder="0"></div>
-    <div class="row"><label for="quantity">Challan MTR</label><input class="num" id="quantity" inputmode="decimal" autocomplete="off" placeholder="0"><span class="unit">mtr</span></div>
+    <div class="row"><label for="rate">Rate</label><input class="num" id="rate" inputmode="decimal" autocomplete="off" placeholder="0.000"></div>
+    <div class="row"><label for="quantity">Challan MTR</label><input class="num" id="quantity" inputmode="decimal" autocomplete="off" placeholder="0.000"><span class="unit">mtr</span></div>
     <div class="row"><label for="challans">No. of challan</label><input class="num" id="challans" inputmode="numeric" autocomplete="off" placeholder="0"></div>
     <div class="row total"><span>Total</span><output id="total"></output></div>
   </section>
@@ -155,10 +155,11 @@ header h1 { flex:1; font-size:24px; }
 'use strict';
 const COMPANY = 'Foil Hub Pvt Ltd';
 const FIELDS = ['party', 'quality', 'rate', 'quantity', 'challans', 'address', 'broker', 'discount', 'terms'];
-const NOT_SAVED = ['rate', 'discount'];   // shown on the shared photo, never recorded in Orders or online
 const $ = id => document.getElementById(id);
 const key = s => s.trim().split(/\s+/).join(' ').toLowerCase();
-const fmt = n => n.toLocaleString('en-IN', { maximumFractionDigits: 6 });
+const DECIMALS = 3;
+const fmt = n => n.toLocaleString('en-IN', { minimumFractionDigits: DECIMALS, maximumFractionDigits: DECIMALS });
+const count = n => n.toLocaleString('en-IN');
 const sorted = list => list.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
 
 // ---- What the phone remembers ----
@@ -227,20 +228,25 @@ const readForm = () => ({ date: $('date').value, ...Object.fromEntries(FIELDS.ma
 const dateText = o => o.date.split('-').reverse().join('/');
 const total = o => {
   const q = num(o.quantity), c = num(o.challans);
-  return q === null || c === null ? null : Number((q * c).toFixed(6));
+  return q === null || c === null ? null : Number((q * c).toFixed(DECIMALS));
 };
 function problem(o) {
   if (!o.party) return 'Enter the party name to share';
+  if (!o.quality) return 'Enter the quality to share';
+  if (!(num(o.rate) > 0)) return 'Enter the rate to share';
   if (!(num(o.quantity) > 0)) return 'Enter the challan MTR to share';
   if (!(num(o.challans) > 0)) return 'Enter the number of challans to share';
+  if (!o.address) return 'Enter the delivery address to share';
+  if (!o.broker) return 'Enter the broker to share';
   if (num(o.discount) > 100) return 'Discount cannot be more than 100%';
+  if (!o.terms) return 'Enter the payment terms to share';
   return '';
 }
 function clean(text, decimals) {
   if ((1.5).toLocaleString().includes(',')) text = text.replace(/,/g, '.');
   text = text.replace(/[^\d.]/g, '');
   const [whole, ...rest] = text.split('.');
-  return (decimals && rest.length ? whole + '.' + rest.join('') : whole).slice(0, 10);
+  return whole.slice(0, 9) + (decimals && rest.length ? '.' + rest.join('').slice(0, DECIMALS) : '');
 }
 
 // ---- Comboboxes ----
@@ -380,6 +386,10 @@ function render() {
 for (const id of ['rate', 'quantity', 'challans', 'discount']) {
   $(id).addEventListener('input', () => { $(id).value = clean($(id).value, id !== 'challans'); });
   $(id).addEventListener('focus', () => { open = null; render(); });
+  if (id !== 'challans') $(id).addEventListener('change', () => {
+    if (num($(id).value) !== null) $(id).value = num($(id).value).toFixed(DECIMALS);
+    render();
+  });
 }
 document.querySelector('main').addEventListener('input', render);
 $('date').addEventListener('change', () => { if (!$('date').value) $('date').value = today(); render(); });
@@ -425,11 +435,11 @@ function drawInvoice(o) {
     }
     return lines;
   };
-  const unit = (value, suffix) => num(value) === null ? '' : fmt(num(value)) + suffix;
+  const unit = (value, suffix) => num(value) === null ? '' : (num(value) === 0 ? '0' : fmt(num(value))) + suffix;
   const rows = [
     ['Date', dateText(o)], ['Party name', o.party], ['Quality', o.quality || ''],
     ['Rate', unit(o.rate, '')], ['Challan MTR', unit(o.quantity, ' mtr')],
-    ['No. of challan', unit(o.challans, '')], ['Total', fmt(total(o)) + ' mtr', true],
+    ['No. of challan', count(num(o.challans))], ['Total', fmt(total(o)) + ' mtr', true],
     ['Delivery address', o.address], ['Broker', o.broker],
     ['Discount', unit(o.discount, '%')], ['Payment terms', o.terms]
   ].filter(r => r[1].trim());
@@ -488,6 +498,7 @@ async function sharePhoto(order) {
 $('share').onclick = async () => {
   open = null;
   const order = { id: orderId || Date.now().toString(36) + Math.random().toString(36).slice(2, 5), ...readForm() };
+  order.discount = $('discount').value = order.discount || '0';
   const was = orders.find(o => o.id === order.id);
   // An old order keeps its own address and broker without undoing newer ones saved for the party.
   const values = {};
@@ -501,11 +512,9 @@ $('share').onclick = async () => {
   addTo('quality', order.quality);
   store();
   const at = orders.findIndex(o => o.id === order.id);
-  const record = { ...order };
-  for (const f of NOT_SAVED) delete record[f];
-  if (at < 0) orders.unshift(record); else orders[at] = record;
+  if (at < 0) orders.unshift(order); else orders[at] = order;
   storeOrders();
-  changed('order', order.id, record);
+  changed('order', order.id, order);
   orderId = order.id;
   editing = {}; owner = {};
   for (const f in LINKED) if (order[f]) owner[f] = key(order.party);
@@ -541,7 +550,7 @@ function renderOrders() {
     };
     row.append(line('b', o.party, fmt(total(o)) + ' mtr', 'i'),
                ...(o.quality ? [line('span', o.quality, '', 'em')] : []),
-               line('span', dateText(o), `${fmt(num(o.quantity))} × ${fmt(num(o.challans))}`, 'em'));
+               line('span', dateText(o), `${fmt(num(o.quantity))} × ${count(num(o.challans))}`, 'em'));
     row.onclick = () => viewOrder(o);
     return row;
   }));
@@ -661,7 +670,7 @@ function showChanges() {
   if (!$('photo').hidden) {
     const now = orders.find(o => o.id === viewing.id);
     if (!now) $('photo').hidden = true;
-    else if (['date', ...FIELDS].some(f => !NOT_SAVED.includes(f) && (now[f] || '') !== (viewing[f] || ''))) viewOrder(now, !$('photoHelp').hidden);
+    else if (['date', ...FIELDS].some(f => (now[f] || '') !== (viewing[f] || ''))) viewOrder(now, !$('photoHelp').hidden);
   }
 }
 function connect() {
