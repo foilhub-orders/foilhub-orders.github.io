@@ -127,10 +127,10 @@ footer > div { max-width:488px; margin:0 auto; text-align:center; }
   <button id="signOut" type="button">Sign out</button>
 </div></div>
 
-<div id="photo" class="panel" role="dialog" aria-label="Order invoice" hidden><div>
+<div id="photo" class="panel" role="dialog" aria-label="Order form" hidden><div>
   <div class="bar"><button id="closePhoto" type="button">Close</button></div>
   <p id="photoHelp" hidden>Press and hold the photo to save or share it.</p>
-  <img alt="Order invoice">
+  <img alt="Order form">
   <button id="reshare" class="primary" type="button">Share to WhatsApp</button>
   <div class="bar actions"><button id="editOrder" type="button">Edit order</button><button id="deleteOrder" class="danger" type="button">Delete</button></div>
 </div></div>
@@ -438,7 +438,7 @@ function drawInvoice(o) {
   c.fillStyle = '#c7944a'; c.fillRect(0, 112, W, 4);
   c.textAlign = 'center';
   c.fillStyle = '#fff'; c.font = '700 31px ui-serif, "New York", Georgia, serif'; c.fillText(COMPANY, W / 2, 55);
-  c.fillStyle = '#d1d4da'; c.font = `500 15px ${SANS}`; c.fillText('Order Invoice', W / 2, 83);
+  c.fillStyle = '#d1d4da'; c.font = `500 15px ${SANS}`; c.fillText('Order Form', W / 2, 83);
   let y = TOP + 12;
   rows.forEach((r, i) => {
     if (r[2]) {
