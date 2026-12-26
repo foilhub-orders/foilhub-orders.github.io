@@ -51,7 +51,11 @@ footer { position:fixed; left:0; right:0; bottom:0; background:var(--bg); border
 footer > div { max-width:488px; margin:0 auto; text-align:center; }
 #problem { margin:0 0 8px; font-size:15px; color:var(--soft); }
 #share:disabled { opacity:.4; }
-#showOrders { flex:none; display:flex; align-items:center; gap:8px; min-height:46px; padding:0 18px 0 15px; border-radius:23px; background:#172645; color:#fff; font-weight:600; }
+header { gap:6px; }
+header h1 { flex:1; font-size:24px; }
+#refresh:disabled svg { animation:turn .8s linear infinite; }
+@keyframes turn { to { transform:rotate(360deg); } }
+#showOrders { flex:none; display:flex; align-items:center; gap:7px; min-height:46px; padding:0 15px 0 12px; border-radius:23px; background:#172645; color:#fff; font-weight:600; }
 #showOrders svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2.4; stroke-linecap:round; }
 @media (prefers-color-scheme: dark) { #showOrders { background:#e0b06a; color:#111; } }
 #editing { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:-6px 0 12px; font-size:15px; color:var(--soft); }
@@ -86,7 +90,7 @@ footer > div { max-width:488px; margin:0 auto; text-align:center; }
 </head>
 <body>
 <main>
-  <header><h1>Foil Hub Pvt Ltd</h1><button id="showOrders" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Orders</button></header>
+  <header><h1>Foil Hub Pvt Ltd</h1><button id="refresh" class="icon" type="button" aria-label="Refresh the app"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-.6 4M20 4v7h-7"/></svg></button><button id="showOrders" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Orders</button></header>
   <div id="editing" hidden><span>Editing a saved order</span><button id="stopEditing" type="button">New order</button></div>
 
   <section>
@@ -695,6 +699,27 @@ $('signOut').onclick = async () => {
   await cloud.signOut();
   localStorage.clear();
   location.reload();
+};
+
+// ---- Refresh ----
+// Fetches the newest app first and only then replaces the copy on the phone. Orders and the form stay.
+$('refresh').onclick = async () => {
+  const files = ['./', 'cloud-1.js'];
+  $('refresh').disabled = true;
+  try {
+    const fresh = await Promise.all(files.map(f =>
+      fetch(f + '?fresh=' + Date.now(), { cache: 'reload', signal: AbortSignal.timeout(20000) })));
+    if (fresh.some(r => !r.ok)) throw new Error('Refresh failed');
+    if (window.caches) for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      await Promise.all(files.map((f, i) => cache.put(f, fresh[i].clone())));
+    }
+    keep('since', 0);   // reads every order from the online copy again
+    location.reload();
+  } catch {
+    $('refresh').disabled = false;
+    alert('Could not refresh. Check the internet and try again.');
+  }
 };
 
 // ---- Start ----
